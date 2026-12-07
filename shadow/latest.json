@@ -1,20 +1,20 @@
 {
   "shadow_schema_version": "1.1.0",
-  "captured_at": "2026-12-05T00:03:26+08:00",
-  "trade_date": "2026-12-04",
-  "build_id": "cb2-legacy-20261204-90c516776d",
-  "previous_build_id": "cb2-legacy-20261204-2efc42820a",
+  "captured_at": "2026-12-08T04:53:08+08:00",
+  "trade_date": "2026-12-07",
+  "build_id": "cb2-legacy-20261207-2fa4cc104a",
+  "previous_build_id": "cb2-legacy-20261207-4c4796c4bb",
   "status": "PASS",
   "source_dates": [
-    "2026-12-04"
+    "2026-12-07"
   ],
   "source_counts": {
-    "close": 708,
+    "close": 702,
     "intraday": 724,
     "daytrade": 724
   },
   "canonical_counts": {
-    "close": 708,
+    "close": 702,
     "intraday": 724,
     "daytrade": 724
   },
@@ -34,8 +34,8 @@
           "sector_intraday",
           "decision_intraday_summary"
         ],
-        "startup_dataset_bytes": 112383,
-        "initial_bytes": 117528,
+        "startup_dataset_bytes": 112456,
+        "initial_bytes": 117601,
         "lazy_dataset_keys": [
           "decision_intraday_index",
           "decision_intraday_detail",
@@ -43,7 +43,7 @@
           "tradeplan_intraday",
           "tradecase_swing"
         ],
-        "lazy_dataset_bytes": 3552997
+        "lazy_dataset_bytes": 3559131
       },
       "close": {
         "startup_dataset_keys": [
@@ -51,8 +51,8 @@
           "sector_close",
           "decision_close_summary"
         ],
-        "startup_dataset_bytes": 124798,
-        "initial_bytes": 129943,
+        "startup_dataset_bytes": 124065,
+        "initial_bytes": 129210,
         "lazy_dataset_keys": [
           "decision_close_index",
           "decision_close_detail",
@@ -60,15 +60,15 @@
           "tradeplan_close",
           "tradecase_swing"
         ],
-        "lazy_dataset_bytes": 3538173
+        "lazy_dataset_bytes": 3539002
       },
       "portfolio": {
         "startup_dataset_keys": [
           "market_summary",
           "sector_close"
         ],
-        "startup_dataset_bytes": 68556,
-        "initial_bytes": 73701,
+        "startup_dataset_bytes": 68496,
+        "initial_bytes": 73641,
         "lazy_dataset_keys": [
           "portfolio_summary"
         ],
@@ -80,8 +80,8 @@
           "sector_intraday",
           "decision_daytrade_summary"
         ],
-        "startup_dataset_bytes": 126299,
-        "initial_bytes": 131444,
+        "startup_dataset_bytes": 126239,
+        "initial_bytes": 131384,
         "lazy_dataset_keys": [
           "decision_daytrade_index",
           "decision_daytrade_detail",
@@ -89,7 +89,7 @@
           "tradeplan_daytrade",
           "tradecase_daytrade"
         ],
-        "lazy_dataset_bytes": 4248319
+        "lazy_dataset_bytes": 4260725
       }
     },
     "policy": "Summary/sector/market are startup payload; index/detail/zone/plan/case remain lazy and are excluded from initial bytes."
@@ -97,43 +97,44 @@
   "distributions": {
     "close": {
       "lifecycle_stage": {
-        "FAILED": 37,
-        "LAUNCH": 1,
-        "OBSERVE": 442,
-        "PULLBACK_CONFIRMED": 17,
-        "SETUP": 135,
-        "TREND": 19,
-        "WEAKENING": 57
+        "FAILED": 103,
+        "OBSERVE": 102,
+        "PULLBACK_CONFIRMED": 34,
+        "SETUP": 94,
+        "TREND": 6,
+        "WEAKENING": 363
       },
       "action_state": {
-        "DATA_STALE": 708
+        "DATA_STALE": 702
       },
       "opportunity_bucket": {
-        "RESEARCH": 614,
-        "RISK": 94
+        "RESEARCH": 236,
+        "RISK": 466
       },
       "freshness": {
-        "STALE": 708
+        "STALE": 702
       }
     },
     "intraday": {
       "lifecycle_stage": {
-        "FAILED": 74,
-        "LAUNCH": 1,
-        "OBSERVE": 272,
+        "FAILED": 44,
+        "LAUNCH": 4,
+        "OBSERVE": 277,
         "PULLBACK_CONFIRMED": 5,
-        "WEAKENING": 372
+        "SETUP": 2,
+        "WEAKENING": 392
       },
       "action_state": {
         "DATA_STALE": 3,
-        "DO_NOT_CHASE": 103,
-        "WAIT_TRIGGER": 6,
-        "WATCH": 612
+        "DO_NOT_CHASE": 143,
+        "WAIT_TRIGGER": 11,
+        "WATCH": 567
       },
       "opportunity_bucket": {
-        "RESEARCH_ONLY": 175,
-        "RISK": 446,
-        "WAIT_PULLBACK": 103
+        "RESEARCH_ONLY": 143,
+        "RISK": 436,
+        "WAIT_PULLBACK": 143,
+        "WAIT_TRIGGER": 2
       },
       "freshness": {
         "FROZEN": 724
@@ -141,11 +142,12 @@
     },
     "daytrade": {
       "lifecycle_stage": {
-        "FAILED": 74,
-        "LAUNCH": 1,
-        "OBSERVE": 272,
+        "FAILED": 44,
+        "LAUNCH": 4,
+        "OBSERVE": 277,
         "PULLBACK_CONFIRMED": 5,
-        "WEAKENING": 372
+        "SETUP": 2,
+        "WEAKENING": 392
       },
       "action_state": {
         "DATA_STALE": 724
