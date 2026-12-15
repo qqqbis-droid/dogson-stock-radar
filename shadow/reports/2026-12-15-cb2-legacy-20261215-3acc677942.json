@@ -1,0 +1,173 @@
+{
+  "shadow_schema_version": "1.1.0",
+  "captured_at": "2026-12-15T11:47:07+08:00",
+  "trade_date": "2026-12-15",
+  "build_id": "cb2-legacy-20261215-3acc677942",
+  "previous_build_id": "cb2-legacy-20261215-75cf4a0634",
+  "status": "PASS",
+  "source_dates": [
+    "2026-12-15"
+  ],
+  "source_counts": {
+    "close": 665,
+    "intraday": 724,
+    "daytrade": 724
+  },
+  "canonical_counts": {
+    "close": 665,
+    "intraday": 724,
+    "daytrade": 724
+  },
+  "coverage_ratio": {
+    "close": 1.0,
+    "intraday": 1.0,
+    "daytrade": 1.0
+  },
+  "safety_violations": [],
+  "warnings": [],
+  "payload_profile": {
+    "manifest_bytes": 5147,
+    "views": {
+      "intraday": {
+        "startup_dataset_keys": [
+          "market_summary",
+          "sector_intraday",
+          "decision_intraday_summary"
+        ],
+        "startup_dataset_bytes": 111694,
+        "initial_bytes": 116841,
+        "lazy_dataset_keys": [
+          "decision_intraday_index",
+          "decision_intraday_detail",
+          "zone_intraday",
+          "tradeplan_intraday",
+          "tradecase_swing"
+        ],
+        "lazy_dataset_bytes": 3467330
+      },
+      "close": {
+        "startup_dataset_keys": [
+          "market_summary",
+          "sector_close",
+          "decision_close_summary"
+        ],
+        "startup_dataset_bytes": 120825,
+        "initial_bytes": 125972,
+        "lazy_dataset_keys": [
+          "decision_close_index",
+          "decision_close_detail",
+          "zone_close",
+          "tradeplan_close",
+          "tradecase_swing"
+        ],
+        "lazy_dataset_bytes": 3293286
+      },
+      "portfolio": {
+        "startup_dataset_keys": [
+          "market_summary",
+          "sector_close"
+        ],
+        "startup_dataset_bytes": 67473,
+        "initial_bytes": 72620,
+        "lazy_dataset_keys": [
+          "portfolio_summary"
+        ],
+        "lazy_dataset_bytes": 3
+      },
+      "daytrade": {
+        "startup_dataset_keys": [
+          "market_summary",
+          "sector_intraday",
+          "decision_daytrade_summary"
+        ],
+        "startup_dataset_bytes": 125634,
+        "initial_bytes": 130781,
+        "lazy_dataset_keys": [
+          "decision_daytrade_index",
+          "decision_daytrade_detail",
+          "zone_daytrade",
+          "tradeplan_daytrade",
+          "tradecase_daytrade"
+        ],
+        "lazy_dataset_bytes": 3453218
+      }
+    },
+    "policy": "Summary/sector/market are startup payload; index/detail/zone/plan/case remain lazy and are excluded from initial bytes."
+  },
+  "distributions": {
+    "close": {
+      "lifecycle_stage": {
+        "FAILED": 190,
+        "LAUNCH": 1,
+        "OBSERVE": 63,
+        "PULLBACK_CONFIRMED": 27,
+        "SETUP": 59,
+        "TREND": 12,
+        "WEAKENING": 313
+      },
+      "action_state": {
+        "DO_NOT_CHASE": 33,
+        "SMALL_TEST": 26,
+        "WAIT_PULLBACK": 12,
+        "WAIT_TRIGGER": 59,
+        "WATCH": 535
+      },
+      "opportunity_bucket": {
+        "BREAKOUT_WATCH": 59,
+        "NEXT_DAY_READY": 26,
+        "PULLBACK_WATCH": 45,
+        "RESEARCH": 32,
+        "RISK": 503
+      },
+      "freshness": {
+        "FRESH": 665
+      }
+    },
+    "intraday": {
+      "lifecycle_stage": {
+        "LAUNCH": 1,
+        "OBSERVE": 700,
+        "WEAKENING": 23
+      },
+      "action_state": {
+        "DATA_STALE": 661,
+        "DO_NOT_CHASE": 30,
+        "WAIT_TRIGGER": 1,
+        "WATCH": 32
+      },
+      "opportunity_bucket": {
+        "RESEARCH_ONLY": 671,
+        "RISK": 23,
+        "WAIT_PULLBACK": 30
+      },
+      "freshness": {
+        "LIVE": 724
+      }
+    },
+    "daytrade": {
+      "lifecycle_stage": {
+        "LAUNCH": 1,
+        "OBSERVE": 700,
+        "WEAKENING": 23
+      },
+      "action_state": {
+        "DATA_STALE": 661,
+        "DO_NOT_CHASE": 10,
+        "WAIT_TRIGGER": 2,
+        "WATCH": 51
+      },
+      "opportunity_bucket": {
+        "NO_TRADE": 61,
+        "STALE": 661,
+        "WAIT_TRIGGER": 2
+      },
+      "freshness": {
+        "LIVE": 724
+      }
+    }
+  },
+  "promotion": {
+    "eligible": false,
+    "reason": "Phase 5 requires 20–40 distinct trading-day Shadow reports and no unresolved P0/P1 divergence."
+  }
+}
