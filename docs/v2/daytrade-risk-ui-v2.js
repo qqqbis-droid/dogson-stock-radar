@@ -17,7 +17,7 @@ function setupData(){
   var f=host.querySelector('#sopSetupForm'),get=function(k){return f.elements.namedItem(k).value};
   return {code:String(get('code')||'').trim().toUpperCase(),entry:num(get('entry')),stop:num(get('stop')),
     shares:num(get('shares')),budget:num(get('budget')),capitalLimit:num(get('capitalLimit')),
-    slippageTicks:num(get('slippageTicks')),fees:fees()};
+    slippageTicks:num(get('slippageTicks')),trigger:num(get('trigger')),target:num(get('target')),target2:num(get('target2')),eligible:f.elements.namedItem('eligible').checked,fees:fees()};
 }
 function field(label,val,cls){return '<div class="sop-metric"><small>'+esc(label)+'</small><strong class="'+esc(cls||'')+'">'+esc(val)+'</strong></div>'}
 function style(){
@@ -51,19 +51,22 @@ function setup(){
   if(host||!document.getElementById('radarPanel'))return;
   style();host=document.createElement('section');host.id='daytradeSopV2';host.className='panel';host.hidden=true;
   host.innerHTML=[
-    '<details id="sopDetails"><summary><span>🛡 當沖風控 SOP 2.0 <small>測試版・不更動評分</small></span><small>展開試算</small></summary>',
+    '<details id="sopDetails"><summary><span>🛡 當沖風控 SOP 3.0 <small>試行・不更動評分</small></span><small>展開試算</small></summary>',
     '<p class="sop-note">手動輸入實際或預計成交價；不連券商、不下單、不會修改原本庫存與當沖分數。</p>',
     '<form id="sopSetupForm"><div class="sop-grid">',
     '<label>股票代號<input name="code" maxlength="12" placeholder="例如 1815" autocapitalize="characters" required></label>',
     '<label>買進成交／計畫價<input name="entry" type="number" min="0.01" step="any" inputmode="decimal" value="53" required></label>',
     '<label>結構停損價<input name="stop" type="number" min="0.01" step="any" inputmode="decimal" value="52.5" required></label>',
-    '<label>股數（整張）<input name="shares" type="number" min="1000" step="1000" inputmode="numeric" value="1000" required></label>',
-    '<label>單筆風險預算（元）<input name="budget" type="number" min="1" step="1" value="1000" inputmode="numeric" required></label>',
+    '<label>突破／回測觸發價<input name="trigger" type="number" min="0.01" step="any" inputmode="decimal" required></label>',
+    '<label>第一停利（下一壓力前）<input name="target" type="number" min="0.01" step="any" inputmode="decimal" required></label>',
+    '<label>第二停利（選填）<input name="target2" type="number" min="0.01" step="any" inputmode="decimal"></label>',
+    '<label>股數（固定一張）<input name="shares" type="number" min="1000" max="1000" step="1000" inputmode="numeric" value="1000" readonly required></label>',
+    '<label>單筆風險預算（元）<input name="budget" type="number" min="1" max="1000" step="1" value="1000" inputmode="numeric" required></label>',
     '<label>買進資金上限（元）<input name="capitalLimit" type="number" min="1" step="1" value="60000" inputmode="numeric" required></label>',
     '<label>預留滑價（買賣各幾檔）<input name="slippageTicks" type="number" min="0" max="20" step="1" value="1" inputmode="numeric" required></label>',
-    '</div><div id="sopPreview" aria-live="polite"></div>',
+    '</div><p class="sop-note"><label><span><input name="eligible" type="checkbox" style="width:auto"> 已手動核對當沖資格、非處置、流動性、ATR／結構、同日盤中訊號及回踩確認（未確認不建計畫）</span></label></p><div id="sopPreview" aria-live="polite"></div>',
     '<div class="sop-actions"><button type="submit" id="sopStart" class="primary">通過風險檢查後建立手動計畫</button></div></form>',
-    '<div id="sopActive"></div><div class="sop-actions"><button type="button" id="sopExport">匯出風控紀錄 CSV</button></div>',
+    '<div id="sopActive"></div><div id="sopReviewV3"></div><div class="sop-actions"><button type="button" id="sopExport">匯出風控紀錄 CSV</button></div>',
     '<p class="sop-note">費率沿用「庫存 → 交易費率設定」。1R／2R 僅提供防守參考，絕不自動提高停損。MIT 觸價不保證成交，特殊股種的跳動價位與交易限制請另行核對。</p></details>'
   ].join('');
   document.getElementById('radarPanel').insertAdjacentElement('beforebegin',host);
@@ -75,39 +78,54 @@ function setup(){
 function sync(){if(!host)return;host.hidden=!document.querySelector('.tab.active[data-view="daytrade"]');if(!host.hidden){preview();renderActive()}}
 function preview(){
   if(!host)return;
-  var f=setupData(),a;try{a=E.assess(f)}catch(e){host.querySelector('#sopPreview').textContent='費率或資料錯誤：'+e.message;return}
-  var errors=a.errors.slice();if(!/^[0-9A-Z-]{3,12}$/.test(f.code))errors.unshift('請填有效股票代號');
+  var f=setupData(),a;try{a=E.plan(f)}catch(e){host.querySelector('#sopPreview').textContent='費率或資料錯誤：'+e.message;return}
+  var errors=a.errors.concat(E.discipline(data.archive,f.code));if(!/^[0-9A-Z-]{3,12}$/.test(f.code))errors.unshift('請填有效股票代號');
   var html='';
   if(a.risk!=null)html='<div class="sop-metrics">'+
     field('買進金額含手續費','NT$ '+fmt(a.capital))+
     field('總風險含費稅滑價','NT$ '+fmt(a.risk),'sop-danger')+
     field('其中價差風險','NT$ '+fmt(a.priceRisk))+
     field('費稅＋預留滑價','NT$ '+fmt(a.feeTax+a.slippageReserve))+
-    field('含費稅滑價的保本參考','NT$ '+fmt(a.breakEven,2))+'</div>';
-  html+='<div class="sop-status '+(errors.length?'warn':'good')+'">'+(errors.length?'⛔ '+errors.map(esc).join('；'):'✅ 通過單筆金額與風險 Gate；不代表當下適合進場')+'</div>';
+    field('含費稅滑價的保本參考','NT$ '+fmt(a.breakEven,2))+
+    field('追價上限',a.chaseCap==null?'無合格區間':fmt(a.chaseCap,2))+
+    field('第一目標淨報酬',signed(a.netReward))+field('淨報酬／風險',fmt(a.ratio,2)+' R')+'</div>';
+  html+='<div class="sop-status '+(errors.length?'warn':'good')+'">'+(errors.length?'⛔ '+errors.map(esc).join('；'):'✅ 通過金額、追價和 1.5R 試行 Gate；不代表當下適合進場')+'</div>';
   host.querySelector('#sopPreview').innerHTML=html;
   host.querySelector('#sopStart').disabled=errors.length>0||!!data.active;
 }
 function record(p,kind,more){p.events.push(Object.assign({at:new Date().toISOString(),kind:kind},more||{}));p.events=p.events.slice(-400)}
 function start(){
   if(data.active){alert('已有一筆追蹤中的計畫；請先記錄平倉。');return}
-  var f=setupData(),a;try{a=E.assess(f)}catch(e){alert(e.message);return}
-  if(!a.ok||!/^[0-9A-Z-]{3,12}$/.test(f.code)){preview();return}
+  var f=setupData(),a;try{a=E.plan(f)}catch(e){alert(e.message);return}
+  if(!a.ok||E.discipline(data.archive,f.code).length||!/^[0-9A-Z-]{3,12}$/.test(f.code)){preview();return}
   var p={id:'sop_'+Date.now(),code:f.code,entry:a.entry,initialStop:a.stop,defense:a.stop,
     shares:a.shares,budget:a.budget,capitalLimit:a.capitalLimit,slippageTicks:a.slippageTicks,
-    fees:f.fees,initialRisk:a.risk,breakEven:a.breakEven,last:a.entry,peak:a.entry,openedAt:new Date().toISOString(),events:[]};
+    fees:f.fees,trigger:a.trigger,target:a.target,target2:a.target2,chaseCap:a.chaseCap,plannedR:a.ratio,initialRisk:a.risk,breakEven:a.breakEven,last:a.entry,peak:a.entry,trough:a.entry,openedAt:new Date().toISOString(),events:[]};
   record(p,'PLAN_STARTED',{price:a.entry,defense:p.defense,risk:a.risk});
   data.active=p;save();renderActive();preview();
 }
+function renderReview(){
+  var dst=host&&host.querySelector('#sopReviewV3');if(!dst)return;
+  var today=E.taipeiDate(new Date()),daily=data.archive.filter(p=>E.taipeiDate(p.closedAt)===today);
+  var all=E.review(data.archive),day=E.review(daily);
+  var monday=new Date(today+'T00:00:00Z');monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));
+  var from=monday.toISOString().slice(0,10),weekly=E.review(data.archive.filter(p=>{var d=E.taipeiDate(p.closedAt);return d>=from&&d<=today}));
+  dst.innerHTML='<h3>當沖復盤・本機已結案紀錄</h3><div class="sop-note">今日 '+esc(today)+'｜'+day.count+' 筆（最多兩筆）｜'+signed(day.net)+'｜'+fmt(day.sumR,2)+'R；本週 '+esc(from)+' 起 '+weekly.count+' 筆、'+signed(weekly.net)+'、'+fmt(weekly.sumR,2)+'R。以下為最近最多100筆，不含未觸發候選。損益為依成交價及設定費率估算。</div><div class="sop-metrics">'+
+    field('歷史已結案',String(all.count))+field('勝率',all.winRate==null?'—':fmt(all.winRate*100,1)+'%')+
+    field('平均獲利',signed(all.avgWin))+field('平均虧損',signed(all.avgLoss))+field('每筆平均 R',fmt(all.expectancyR,2))+
+    field('累計 R',fmt(all.sumR,2))+field('最大連續虧損',String(all.maxLossStreak))+
+    field('停損執行率（人工覆核）',all.stopAdherence==null?'未覆核':fmt(all.stopAdherence*100,1)+'% ('+all.stopReviewed+'筆)')+'</div>';
+}
 function renderActive(){
+  renderReview();
   var dst=host&&host.querySelector('#sopActive');if(!dst)return;
-  var p=data.active;if(!p){var last=data.archive[data.archive.length-1];dst.innerHTML='<p class="sop-note">目前沒有手動追蹤中的計畫；此工具不會向券商送單。</p>'+(last?'<div class="sop-status">上一筆 '+esc(last.code)+'：實際出場 '+fmt(last.exit,2)+'｜估算淨損益 '+signed(last.netPnl)+'｜低於最後防守價的成交偏差 '+fmt(last.adverseStopGap||0)+' 元（僅當成交價低於防守價）</div>':'');return}
+  var p=data.active;if(!p){var last=data.archive[data.archive.length-1];dst.innerHTML='<p class="sop-note">目前沒有手動追蹤中的計畫；此工具不會向券商送單。</p>'+(last?'<div class="sop-status">上一筆 '+esc(last.code)+'：實際出場 '+fmt(last.exit,2)+'｜估算淨損益 '+signed(last.netPnl)+'｜'+fmt(last.realizedR??(last.netPnl/last.initialRisk),2)+'R｜低於最後防守價的成交偏差 '+fmt(last.adverseStopGap||0)+' 元（僅當成交價低於防守價）</div>':'');return}
   var a=E.protection({entry:p.entry,stop:p.initialStop,shares:p.shares,budget:p.budget,capitalLimit:p.capitalLimit,slippageTicks:p.slippageTicks,fees:p.fees},p.peak,p.last,p.defense);
   var stage={HOLD_INITIAL:'未達 1R｜維持原始結構',CHECK_BREAKEVEN:'已達 1R｜檢查費稅保本',PROTECT_HALF_PEAK:'已達 2R｜檢查最高浮盈回撤一半'};
   var log=p.events.slice(-6).reverse().map(function(x){return '<li>'+esc(x.at.slice(0,19).replace('T',' '))+' '+esc(x.kind)+' '+esc(x.reason||'')+(x.price!=null?'｜'+fmt(x.price,2):'')+'</li>'}).join('');
   dst.innerHTML='<div class="sop-active"><h3>追蹤計畫｜'+esc(p.code)+'（人工價格）</h3>'+
     '<div class="sop-metrics">'+field('進場／原停損',fmt(p.entry,2)+' / '+fmt(p.initialStop,2))+
-    field('目前人工價格',fmt(p.last,2))+field('已輸入最高價',fmt(p.peak,2))+
+    field('目前人工價格',fmt(p.last,2))+field('已輸入最高價',fmt(p.peak,2))+field('已輸入最低價',fmt(p.trough,2))+field('第一／第二停利',fmt(p.target,2)+' / '+fmt(p.target2,2))+
     field('現在手動防守價',fmt(p.defense,2))+
     field('估算浮動淨損益',signed(a.currentNet),a.currentNet>=0?'sop-positive':'sop-danger')+
     field('目前 R 倍數',fmt(a.currentR,2)+' R')+
@@ -117,6 +135,7 @@ function renderActive(){
     (a.warning?'<div class="sop-status warn">'+esc(a.warning)+'</div>':'')+
     '<div class="sop-grid"><label>觀察／實際出場價<input id="sopLastPrice" type="number" min="0.01" step="any" inputmode="decimal" value="'+p.last+'"></label>'+
     '<label>擬調高防守價<input id="sopNewDefense" type="number" min="0.01" step="any" inputmode="decimal" value="'+p.defense+'"></label>'+
+    '<label>停損紀律（結案時）<select id="sopAdherence"><option value="unknown">未覆核／未觸發</option><option value="followed">依預定停損執行</option><option value="violated">未依預定停損執行</option></select></label>'+
     '<label>調整或出場理由（必填）<input id="sopReason" maxlength="180" placeholder="例：支撐失守"></label></div>'+
     '<div class="sop-actions"><button type="button" id="sopPrice">記錄人工價格</button>'+
     '<button type="button" id="sopRaise">確認調高防守價</button>'+
@@ -131,7 +150,7 @@ function click(e){
   var price=num(host.querySelector('#sopLastPrice').value),reason=host.querySelector('#sopReason').value.trim();
   if(id==='sopPrice'){
     if(!(price>0&&E.validTick(price))){alert('請輸入有效台股價格');return}
-    p.last=price;p.peak=Math.max(p.peak,price);record(p,'MANUAL_PRICE',{price:price,defense:p.defense});save();renderActive();
+    p.last=price;p.peak=Math.max(p.peak,price);p.trough=Math.min(p.trough??p.entry,price);record(p,'MANUAL_PRICE',{price:price,defense:p.defense});save();renderActive();
   }else if(id==='sopRaise'){
     var next=num(host.querySelector('#sopNewDefense').value);
     if(!reason){alert('請填調整原因');return}
@@ -144,18 +163,21 @@ function click(e){
     var realized=E.netPnl(p.entry,price,p.shares,p.fees);
     var adverseGap=price<p.defense?Math.round((p.defense-price)*p.shares):0;
     record(p,'MANUAL_EXIT',{price:price,reason:reason,netPnl:realized,stopReference:p.defense,adverseStopGap:adverseGap});
-    p.exit=price;p.netPnl=realized;p.adverseStopGap=adverseGap;p.closedAt=new Date().toISOString();data.archive.push(p);data.archive=data.archive.slice(-100);data.active=null;save();renderActive();preview();
+    p.exit=price;p.netPnl=realized;p.realizedR=realized/p.initialRisk;
+    p.peak=Math.max(p.peak,price);p.trough=Math.min(p.trough??p.entry,price);
+    p.samplePeakNet=E.netPnl(p.entry,p.peak,p.shares,p.fees);p.sampleTroughNet=E.netPnl(p.entry,p.trough,p.shares,p.fees);
+    p.stopAdherence=host.querySelector('#sopAdherence').value;p.adverseStopGap=adverseGap;p.closedAt=new Date().toISOString();data.archive.push(p);data.archive=data.archive.slice(-100);data.active=null;save();renderActive();preview();
   }
 }
 function exportCsv(){
-  var rows=[['plan_id','code','entry','initial_stop','shares','initial_risk_including_fees_slippage','timestamp','event','price','defense','reason','estimated_net_pnl','stop_reference','adverse_stop_gap_twd','source']];
+  var rows=[['plan_id','code','entry','initial_stop','shares','initial_risk_including_fees_slippage','timestamp','event','price','defense','reason','estimated_net_pnl','stop_reference','adverse_stop_gap_twd','realized_R','trigger','target1','target2','chase_cap','stop_adherence','sample_peak_net','sample_trough_net','source']];
   data.archive.concat(data.active?[data.active]:[]).forEach(function(p){
-    (p.events||[]).forEach(function(ev){rows.push([p.id,p.code,p.entry,p.initialStop,p.shares,p.initialRisk,ev.at,ev.kind,ev.price==null?'':ev.price,ev.defense==null?'':ev.defense,ev.reason||'',ev.netPnl==null?'':ev.netPnl,ev.stopReference==null?'':ev.stopReference,ev.adverseStopGap==null?'':ev.adverseStopGap,'MANUAL_ONLY_NOT_BROKER_VERIFIED'])});
+    (p.events||[]).forEach(function(ev){rows.push([p.id,p.code,p.entry,p.initialStop,p.shares,p.initialRisk,ev.at,ev.kind,ev.price==null?'':ev.price,ev.defense==null?'':ev.defense,ev.reason||'',ev.netPnl==null?'':ev.netPnl,ev.stopReference==null?'':ev.stopReference,ev.adverseStopGap==null?'':ev.adverseStopGap,p.realizedR??'',p.trigger??'',p.target??'',p.target2??'',p.chaseCap??'',p.stopAdherence??'',p.samplePeakNet??'',p.sampleTroughNet??'','MANUAL_ONLY_NOT_BROKER_VERIFIED'])});
   });
   function quote(x){return '"'+String(x==null?'':x).replace(/"/g,'""')+'"'}
   var csv='\uFEFF'+rows.map(function(r){return r.map(quote).join(',')}).join('\r\n')+'\r\n';
   var url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  var a=document.createElement('a');a.href=url;a.download='犬子選骨室_當沖SOP2_手動風控紀錄.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},3000);
+  var a=document.createElement('a');a.href=url;a.download='犬子選骨室_當沖SOP3_手動風控紀錄.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},3000);
 }
 function boot(){
   setup();document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('#tabs .tab'))setTimeout(sync,0)});

@@ -64,3 +64,29 @@ test('only daytrade tab shows SOP; no risk evaluator modifies score',()=>{
   assert.ok(index.includes('./daytrade-risk-ui-v2.js?v=20261104sop2'));
 });
 console.log('Daytrade SOP 2.0 tests complete');
+test('3.0 target gate computes exact tick chase cap and blocks higher price',()=>{
+  const input={entry:53,stop:52.5,trigger:53,target:56,shares:1000,budget:1000,capitalLimit:60000,slippageTicks:1,eligible:true};
+  const r=E.plan(input);assert.equal(r.ok,true);assert.ok(r.ratio>=1.5);assert.ok(E.validTick(r.chaseCap));assert.equal(E.plan({...input,entry:E.ceilTick(r.chaseCap+E.tick(r.chaseCap))}).ok,false);
+  assert.equal(E.plan({...input,entry:r.chaseCap}).ok,true);
+  assert.equal(E.plan({...input,target:53.2}).ok,false);
+  assert.equal(E.plan({...input,eligible:false}).ok,false);
+  assert.equal(E.plan({...input,target2:55}).ok,false);
+  assert.equal(E.plan({...input,shares:2000}).ok,false);
+});
+test('unknown temperature components never produce a total score',()=>{
+ assert.deepEqual(E.temperature([100,50,null,null,null]),{coverage:45,score:null,knownPoints:35});
+ assert.equal(E.temperature([0,0,0,0,0]).score,0);
+ assert.equal(E.temperature([100,100,100,100,100]).score,100);
+ assert.equal(E.temperature([101,0,0,0,0]).score,null);
+});
+test('valid relative flow and close range and missing denominators',()=>{
+ assert.equal(E.closePosition(60,50,58),80);assert.equal(E.closePosition(50,50,50),null);assert.equal(E.closePosition(60,50,61),null);
+ assert.equal(E.netBuyShare(-100,1000),-10);assert.equal(E.netBuyShare(100,0),null);assert.equal(E.netBuyShare('',1000),null);
+});
+test('Taipei dates, daily trade limit, no second entry, and R review',()=>{
+ const now=new Date('2026-12-18T02:00:00Z'), one={code:'1234',openedAt:'2026-12-17T23:00:00Z',netPnl:1500,initialRisk:1000,stopAdherence:'unknown'};
+ const two={code:'4321',openedAt:'2026-12-18T01:00:00Z',netPnl:-1000,initialRisk:1000,stopAdherence:'followed'};
+ assert.equal(E.taipeiDate(one.openedAt),'2026-12-18');
+ assert.ok(E.discipline([one],'1234',now).length);assert.equal(E.discipline([one],'4321',now).length,0);assert.ok(E.discipline([one,two],'5555',now).length);
+ const r=E.review([one,two]);assert.equal(r.sumR,.5);assert.equal(r.winRate,.5);assert.equal(r.expectancyR,.25);assert.equal(r.stopReviewed,1);assert.equal(r.stopAdherence,1);
+});

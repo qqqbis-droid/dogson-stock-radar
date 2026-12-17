@@ -108,5 +108,66 @@ function protection(input,peak,last,heldStop){
     :(suggested!=null&&lastPrice<suggested)?'已跌破獲利保護參考價；不能保證以參考價成交':'';
   return{stage,suggested,peakR,currentR,peakNet,currentNet,warning};
 }
-return{DEFAULTS,tick,floorTick,ceilTick,validTick,profile,commission,netPnl,breakEven,assess,protection};
+// SOP 3.0: independent trial gate, no automatic orders or score changes.
+function plan(input){
+  const a=input||{}, base=assess(a), t=number(a.target), t2=number(a.target2), trigger=number(a.trigger);
+  const errors=base.errors.slice(), minR=1.5;
+  if(a.shares!==1000)errors.push('3.0 測試版每次固定一張');
+  if(!(number(a.budget)>0&&number(a.budget)<=1000))errors.push('試行單筆風險預算不得超過 1,000 元');
+  if(!(trigger>0&&validTick(trigger)&&trigger>number(a.stop)))errors.push('填寫有效突破／回測觸發價（高於停損）');
+  if(!(t>number(a.entry)&&validTick(t)))errors.push('第一目標需高於進場並符合跳動單位');
+  if(Number.isFinite(t2)&&!(t2>t&&validTick(t2)))errors.push('第二目標須高於第一目標並符合跳動單位');
+  const p=profile(a.fees);
+  function reward(e,target){return netPnl(e,target,a.shares,p)-money((tick(e)+tick(target))*a.slippageTicks*a.shares)}
+  const net=base.risk!=null&&t>number(a.entry)?reward(base.entry,t):null;
+  const ratio=net!=null&&base.risk>0?net/base.risk:null;
+  if(ratio==null||ratio<minR)errors.push('第一目標扣費稅及滑價後，報酬／風險低於 1.5R');
+  let cap=null;
+  // Monotonic risk grows with price; reward declines. Scan legal price ticks without changing stop.
+  if(trigger>number(a.stop)&&validTick(trigger)&&t>trigger&&validTick(t)&&a.shares===1000&&number(a.budget)>0&&number(a.budget)<=1000){
+    let e=trigger;
+    for(let i=0;i<10000&&e<t;i++){
+      const b=assess({...a,entry:e});
+      if(!b.ok||reward(e,t)/b.risk<minR)break;
+      cap=e;
+      e=ceilTick(e+tick(e));
+    }
+  }
+  if(!(number(a.entry)>=trigger))errors.push('計畫價低於觸發價；等觸發／回測確認');
+  if(cap==null||number(a.entry)>cap)errors.push('無合格追價區間或已超過追價上限');
+  if(a.eligible!==true)errors.push('請核對當沖資格、處置／流動性、當日盤中訊號及個股波動');
+  return {...base,ok:!errors.length,errors,trigger,target:t,target2:Number.isFinite(t2)?t2:null,netReward:net,ratio,chaseCap:cap,minR};
+}
+function taipeiDate(raw){
+  const d=new Date(raw);
+  return Number.isFinite(d.valueOf())?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):'';
+}
+function discipline(archive,code,now=new Date()){
+  const today=taipeiDate(now), rows=(archive||[]).filter(p=>taipeiDate(p.openedAt)===today), errors=[];
+  if(rows.length>=2)errors.push('當日已完成兩筆，停止新增交易');
+  if(rows.some(p=>String(p.code)===String(code)))errors.push('同檔今日已完成一趟，不再進場');
+  if(rows.slice(-2).length===2&&rows.slice(-2).every(p=>Number.isFinite(p.netPnl)&&p.netPnl<0))errors.push('連續兩筆虧損，停止交易');
+  return errors;
+}
+function review(archive){
+  const rows=(archive||[]).filter(p=>Number.isFinite(p.netPnl)&&p.initialRisk>0);
+  const rs=rows.map(p=>p.netPnl/p.initialRisk), wins=rows.filter(p=>p.netPnl>0),losses=rows.filter(p=>p.netPnl<0);
+  const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+  let streak=0,maxLossStreak=0;for(const p of rows){streak=p.netPnl<0?streak+1:0;maxLossStreak=Math.max(maxLossStreak,streak)}
+  const known=rows.filter(p=>['followed','violated'].includes(p.stopAdherence));
+  return {count:rows.length,winRate:rows.length?wins.length/rows.length:null,net:rows.reduce((s,p)=>s+p.netPnl,0),
+    sumR:rs.reduce((s,x)=>s+x,0),expectancyR:avg(rs),avgWin:avg(wins.map(p=>p.netPnl)),avgLoss:avg(losses.map(p=>p.netPnl)),
+    maxLossStreak,stopReviewed:known.length,stopAdherence:known.length?known.filter(p=>p.stopAdherence==='followed').length/known.length:null};
+}
+function closePosition(high,low,close){
+  const [h,l,c]=[high,low,close].map(number);
+  return [h,l,c].every(Number.isFinite)&&h>l&&c>=l&&c<=h?(c-l)/(h-l)*100:null;
+}
+function netBuyShare(net,volume){const n=number(net),v=number(volume);return Number.isFinite(n)&&v>0&&Math.abs(n)<=v?n/v*100:null;}
+function temperature(parts){
+  const weights=[25,20,20,20,15];let known=0,points=0;
+  weights.forEach((w,i)=>{const n=number(parts[i]);if(Number.isFinite(n)&&n>=0&&n<=100){known+=w;points+=w*n/100}});
+  return{coverage:known,score:known===100?Math.round(points):null,knownPoints:Math.round(points*10)/10};
+}
+return{DEFAULTS,tick,floorTick,ceilTick,validTick,profile,commission,netPnl,breakEven,assess,protection,plan,discipline,review,closePosition,netBuyShare,temperature,taipeiDate};
 });

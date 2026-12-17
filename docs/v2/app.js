@@ -291,6 +291,11 @@ async function loadView(){
   if(serial!==viewLoadSerial||state.view!==view||state.closeMode!==closeMode)return;
   renderAll();
   document.dispatchEvent(new CustomEvent("radar:view-rendered",{detail:{view:state.view,build:state.manifest?.active_build_id}}));
+  if(state.view==="daytrade"){
+    const date=missionDate(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const rows=date===today?summaryRows().filter(d=>d.freshness==="LIVE"&&d.trade_date===date&&d.action_state!=="DATA_STALE"&&d.actionable===true&&d.opportunity_bucket==="ACTIONABLE_NOW"&&num(d.data_confidence)>=60&&num(d.quote?.price)>0&&num(d.scores?.daytrade_score)!=null).sort((a,b)=>b.scores.daytrade_score-a.scores.daytrade_score).slice(0,5).map(d=>({code:String(d.code),name:String(d.name||""),score:d.scores.daytrade_score,price:d.quote.price,status:"盤中候選・需風控"})):[];
+    document.dispatchEvent(new CustomEvent("inuko:daytrade-candidates-v3",{detail:{rows,date}}));
+  }
 }
 function renderAll(){
   const cfg=missionConfig[state.view],m=state.manifest,phase=missionPhase(),date=missionDate(),time=missionTime(),knownAt=missionKnownAt();
