@@ -290,7 +290,7 @@ async function loadView(){
   // They must never repaint the user's active screen during text entry.
   if(serial!==viewLoadSerial||state.view!==view||state.closeMode!==closeMode)return;
   renderAll();
-  document.dispatchEvent(new CustomEvent("radar:view-rendered",{detail:{view:state.view,build:state.manifest?.active_build_id}}));
+  document.dispatchEvent(new CustomEvent("radar:view-rendered",{detail:{view:state.view,build:state.manifest?.active_build_id,date:missionDate(),asOf:missionTime(),phase:missionPhase()}}));
 }
 function renderAll(){
   const cfg=missionConfig[state.view],m=state.manifest,phase=missionPhase(),date=missionDate(),time=missionTime(),knownAt=missionKnownAt();
