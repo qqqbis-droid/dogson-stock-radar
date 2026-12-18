@@ -62,6 +62,7 @@ permissions:
 # 2026-11-03 opening recovery: trigger a same-session [structure] MIS + 5m rebuild.
 # 2026-11-03: post Shadow LIVE-preservation fix, rebuild the authoritative fresh bundle.
 # Keep the date/coverage publish gates enabled: never promote 11/02 quotes as 11/03.
+# 2026-12-18: opening recovery requested; trigger structure lane without relaxing freshness gates.
 concurrency:
   group: dogson-pages
   cancel-in-progress: false
