@@ -22,7 +22,11 @@ Truthfulness rules:
 from __future__ import annotations
 
 import json
+import math
+import os
+import re
 import time
+from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -33,6 +37,7 @@ import build_data as bd
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "data"
 SNAP_FILE = OUT / "mis_snapshots.json"
+RECOVERY_FILE = Path(os.environ.get("RUNNER_TEMP", str(OUT))) / "dogson_intraday_recovery.json"
 
 
 def _num(v):
@@ -117,6 +122,51 @@ def _latest_snapshot_trade(store, code, today):
     return {"close": _num(x.get("price")), "time": str(x.get("time") or "").strip()}
 
 
+def _write_recovery_report(recs, by_code, latest_meta, fresh_trade, observed_at, diagnostics, blocked=False):
+    """Independent read-only public quote report; never an executable ranking."""
+    now = bd.now_tw()
+    today = now.date().isoformat()
+    records = []
+    for code, tr in sorted(fresh_trade.items()):
+        meta = latest_meta.get(code) or {}
+        # Raw matched trade only: never a bid/ask, carried quote or old date.
+        if _date(meta.get("d")) != today:
+            continue
+        price = _num(tr.get("close"))
+        clock = str(tr.get("time") or "").strip()[:8]
+        if price is None or not math.isfinite(price) or price <= 0 or not re.fullmatch(r"\d{2}:\d{2}:\d{2}", clock):
+            continue
+        try:
+            stamp = datetime.fromisoformat(f"{today}T{clock}+08:00")
+        except ValueError:
+            continue
+        if not ("09:00:00" <= clock <= "13:35:00") or stamp > now + timedelta(minutes=1):
+            continue
+        prev = _num(meta.get("y"))
+        change = round((price / prev - 1) * 100, 3) if prev is not None and math.isfinite(prev) and prev > 0 else None
+        records.append({"code": code, "name": str((by_code.get(code) or {}).get("name") or meta.get("n") or ""),
+                        "trade_date": today, "trade_time": clock, "price": price, "change_pct": change,
+                        "observed_at": observed_at.get(code), "source": "TWSE MIS matched trade"})
+    required = max(300, int(len(recs) * .70))
+    report = {"schema": 1, "trade_date": today, "reported_at": now.isoformat(timespec="seconds"),
+              "run_id": os.environ.get("GITHUB_RUN_ID", ""), "commit": os.environ.get("GITHUB_SHA", ""),
+              "requested": len(recs), "official_snapshot_rows": len(latest_meta), "minimum_snapshot_rows": required,
+              "matched_trade_rows": len(records), "report_state": "SOURCE_DENIED" if blocked else
+              ("INSUFFICIENT_COVERAGE" if len(latest_meta) < required else "VALIDATION_PENDING"),
+              "actionable": False, "source": "TWSE MIS public snapshot; partial, read-only",
+              "rounds": diagnostics, "quotes": records}
+    RECOVERY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RECOVERY_FILE.write_text(json.dumps(report, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def _safe_recovery_report(*args, **kwargs):
+    try:
+        _write_recovery_report(*args, **kwargs)
+    except Exception as exc:
+        # The optional read-only sidecar cannot break normal quote publication.
+        print("Recovery report unavailable:", type(exc).__name__, str(exc)[:180])
+
+
 def _fast_quotes(universe, rows):
     now = bd.now_tw()
     today = now.strftime("%Y-%m-%d")
@@ -132,12 +182,20 @@ def _fast_quotes(universe, rows):
     batch_size = 60
     latest_meta = {}
     fresh_trade = {}
+    observed_at = {}
     errors = []
-    rounds = 3
+    rounds = 4
+    started = time.monotonic()
     batches = []
     diagnostics = []
     blocked = False
     for rnd in range(rounds):
+        # A fourth round is emergency-only, only if still making progress,
+        # and never extends a healthy three-round sampler.
+        if rnd == 3 and (len(latest_meta) >= max(300, int(len(recs) * .70))
+                         or not diagnostics[-1]["new_snapshots"]
+                         or time.monotonic() - started > 300):
+            break
         missing = [r for r in recs if r["code"] not in latest_meta]
         # Healthy initial coverage: continue the normal real-trade sampling.
         # Poor coverage: prioritize previously missing snapshots instead.
@@ -161,12 +219,14 @@ def _fast_quotes(universe, rows):
                             pending.cancel()
                         break
                     continue
+                received = bd.now_tw()
                 for m in arr:
                     code = str(m.get("c") or "").strip()
                     qd = _date(m.get("d"))
                     if code not in by_code or qd != today:
                         continue
                     latest_meta[code] = m
+                    observed_at[code] = received.isoformat(timespec="seconds")
                     last = _num(m.get("z"))
                     tm = str(m.get("t") or "").strip()
                     if last is not None and last > 0 and tm:
@@ -178,10 +238,12 @@ def _fast_quotes(universe, rows):
                             "snapshot_rows": len(latest_meta), "failed_batches": failures})
         print("MIS_ROUND", json.dumps(diagnostics[-1], ensure_ascii=False))
         if blocked:
-            raise SystemExit("Official MIS denied/rate-limited requests; stop this run without publishing.")
+            _safe_recovery_report(recs, by_code, latest_meta, fresh_trade, observed_at, diagnostics, blocked=True)
+            raise SystemExit("Official MIS denied/rate-limited requests; stop this run without publishing canonical data.")
         if rnd < rounds - 1:
             time.sleep(3 if failures else 1.2)
 
+    _safe_recovery_report(recs, by_code, latest_meta, fresh_trade, observed_at, diagnostics)
     snapshot_store = _load(SNAP_FILE, {"date": None, "stocks": {}})
     quotes = {}
     fresh = carried = orderbook_only = 0
@@ -227,7 +289,7 @@ def _fast_quotes(universe, rows):
         quotes[code] = {
             "date": today,
             "time": tm or None,
-            "snapshot_time": sampled_at,
+            "snapshot_time": str(observed_at.get(code) or "")[11:19] or None,
             "exchange_time": str(m.get("t") or "").strip() or None,
             "close": last,
             "prev_close": prev if prev is not None else _num(old.get("prev_close")),
@@ -254,7 +316,7 @@ def _fast_quotes(universe, rows):
         "carried_trade_rows": carried,
         "orderbook_only_rows": orderbook_only,
         "batches": len(batches),
-        "rounds": rounds,
+        "rounds": len(diagnostics),
         "round_diagnostics": diagnostics,
         "errors": errors[:3],
         "snapshot_time": sampled_at,

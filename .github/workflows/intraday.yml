@@ -16,6 +16,7 @@ on:
       - "scripts/bridge_intraday.py"
       - "scripts/test_deep_current_yahoo.py"
       - "scripts/bridge_intraday_fast.py"
+      - "scripts/publish_intraday_recovery.py"
       - "scripts/run_bridge_intraday_fast.py"
       - "scripts/run_bridge_intraday_deep_fastmis.py"
       - "scripts/recompute_live_engine.py"
@@ -91,6 +92,9 @@ jobs:
           if stats.get('taxonomy_version') != '2.1.0' or int(stats.get('eligible_primary_codes') or 0) < 200:
               raise SystemExit('Sector Taxonomy gate failed')
           PY
+
+      - name: Test degraded MIS recovery report isolation
+        run: python scripts/test_intraday_recovery.py
 
       - name: Preserve latest published close/chip/structure files
         run: python scripts/sync_live_data.py
@@ -179,6 +183,13 @@ jobs:
 
       - name: Verify V2 source date, zones and detail evidence
         run: python scripts/verify_v2_intraday.py
+
+      - name: Save independent read-only recovery quotes if canonical validation fails
+        if: ${{ failure() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish_intraday_recovery.py
 
       - name: Persist validated final intraday fallback to main
         if: ${{ steps.lane.outputs.mode == 'audit' && github.ref == 'refs/heads/main' }}
