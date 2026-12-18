@@ -101,7 +101,7 @@ def _fetch_batch(part, stamp, salt):
             "Referer": "https://mis.twse.com.tw/stock/index.jsp",
             "Accept": "application/json,text/plain,*/*",
         },
-        timeout=15,
+        timeout=(5, 20),
     )
     rr.raise_for_status()
     return rr.json().get("msgArray") or []
@@ -127,37 +127,60 @@ def _fast_quotes(universe, rows):
         if code in by_code:
             recs.append({"code": code, "market": str(x.get("market") or "")})
 
-    # Keep the lane fast but sample three short rounds.  This increases the
-    # chance of observing a real ``z`` without turning event-like trade coverage
-    # into the publication gate.
-    batch_size = 80
-    batches = [recs[i:i + batch_size] for i in range(0, len(recs), batch_size)]
+    # Limit concurrent load on the public endpoint. On a degraded round,
+    # ask only for missing symbols first; never relax the date/coverage gate.
+    batch_size = 60
     latest_meta = {}
     fresh_trade = {}
     errors = []
     rounds = 3
+    batches = []
+    diagnostics = []
+    blocked = False
     for rnd in range(rounds):
+        missing = [r for r in recs if r["code"] not in latest_meta]
+        # Healthy initial coverage: continue the normal real-trade sampling.
+        # Poor coverage: prioritize previously missing snapshots instead.
+        wanted = missing if rnd and len(latest_meta) < max(300, int(len(recs) * .70)) else recs
+        batches = [wanted[i:i + batch_size] for i in range(0, len(wanted), batch_size)]
         stamp = bd.now_tw()
-        with ThreadPoolExecutor(max_workers=min(6, max(1, len(batches)))) as pool:
+        failures = 0
+        before = len(latest_meta)
+        with ThreadPoolExecutor(max_workers=min(3 if rnd == 0 else 2, max(1, len(batches)))) as pool:
             futs = [pool.submit(_fetch_batch, b, stamp, rnd * 1000 + i) for i, b in enumerate(batches)]
             for fut in as_completed(futs):
                 try:
                     arr = fut.result()
                 except Exception as exc:
+                    failures += 1
                     errors.append(str(exc))
+                    response = getattr(exc, "response", None)
+                    if response is not None and getattr(response, "status_code", None) in (403, 429):
+                        blocked = True
+                        for pending in futs:
+                            pending.cancel()
+                        break
                     continue
                 for m in arr:
                     code = str(m.get("c") or "").strip()
                     qd = _date(m.get("d"))
-                    if not code or qd != today:
+                    if code not in by_code or qd != today:
                         continue
                     latest_meta[code] = m
                     last = _num(m.get("z"))
                     tm = str(m.get("t") or "").strip()
                     if last is not None and last > 0 and tm:
-                        fresh_trade[code] = {"close": last, "time": tm}
+                        previous = fresh_trade.get(code) or {}
+                        if tm >= str(previous.get("time") or ""):
+                            fresh_trade[code] = {"close": last, "time": tm}
+        diagnostics.append({"round": rnd + 1, "requested": len(wanted),
+                            "new_snapshots": len(latest_meta) - before,
+                            "snapshot_rows": len(latest_meta), "failed_batches": failures})
+        print("MIS_ROUND", json.dumps(diagnostics[-1], ensure_ascii=False))
+        if blocked:
+            raise SystemExit("Official MIS denied/rate-limited requests; stop this run without publishing.")
         if rnd < rounds - 1:
-            time.sleep(0.9)
+            time.sleep(3 if failures else 1.2)
 
     snapshot_store = _load(SNAP_FILE, {"date": None, "stocks": {}})
     quotes = {}
@@ -232,6 +255,7 @@ def _fast_quotes(universe, rows):
         "orderbook_only_rows": orderbook_only,
         "batches": len(batches),
         "rounds": rounds,
+        "round_diagnostics": diagnostics,
         "errors": errors[:3],
         "snapshot_time": sampled_at,
     }, ensure_ascii=False))
