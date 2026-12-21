@@ -1,14 +1,14 @@
 {
   "shadow_summary_schema_version": "1.0.0",
-  "generated_at": "2026-12-18T22:09:07+08:00",
-  "total_report_files": 68,
-  "distinct_trading_days": 56,
+  "generated_at": "2026-12-22T01:03:17+08:00",
+  "total_report_files": 69,
+  "distinct_trading_days": 57,
   "first_trade_date": "2026-09-23",
-  "latest_trade_date": "2026-12-18",
-  "latest_build_id": "cb2-legacy-20261218-370258ab22",
+  "latest_trade_date": "2026-12-21",
+  "latest_build_id": "cb2-legacy-20261221-931b252c1f",
   "latest_status": "PASS",
   "daily_status_counts": {
-    "PASS": 51,
+    "PASS": 52,
     "WARN": 5
   },
   "unresolved_safety_violations": 0,
@@ -19,10 +19,10 @@
   },
   "payload": {
     "latest_initial_bytes": {
-      "intraday": 117578,
-      "close": 126652,
-      "portfolio": 72639,
-      "daytrade": 131483
+      "intraday": 117803,
+      "close": 128920,
+      "portfolio": 72731,
+      "daytrade": 130643
     },
     "max_initial_bytes": {
       "intraday": 118035,
